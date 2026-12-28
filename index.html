@@ -2597,7 +2597,8 @@ function fixP(p){
   return Object.assign(blankP(), p);
 }
 
-/* ---------- 샘플 (처음 열면 바로 눌러볼 수 있게) ---------- */
+const emptyS = () => ({ v:1, me:{ name:'', car:'' }, companies:[], records:[], draft: blankDraft(), xl:{ mode:'send', v2:1 }, hideSum:false, fee: blankFee() });   // 빈 앱
+/* ---------- 샘플 ---------- */
 function sample(){
   const now = Date.now();
   const P = {
@@ -2636,7 +2637,7 @@ function sample(){
 let S;
 function load(){
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch(e){ S = null; }
-  if (!S || !S.v) S = sample();
+  if (!S || !S.v) S = emptyS();      // 181차 : 처음 열면 빈 앱 (전엔 샘플) · 저장된 기록이 있으면 그대로
   S.me = S.me || { name:'', car:'' };
   S.companies = S.companies || [];
   S.companies.forEach(c => { delete c.boss; c.p = fixP(c.p); });
@@ -7858,7 +7859,7 @@ document.addEventListener('click', async e => {
   case 'bakLoad': bakLoad(); break;
   case 'clearAll': ask('모든 기록을 지울까요?', '일보·회사·가격·이름이 모두 지워지고 빈 앱이 돼요.<br>잘못 눌렀으면 위쪽 ↩ 로 살릴 수 있어요.', '모두 지우기', 'navy', () => {
       snap();
-      S = { v:1, me:{ name:'', car:'' }, companies:[], records:[], draft: blankDraft(), xl:{ mode:'send', v2:1 }, hideSum:false, fee: blankFee() };
+      S = emptyS();
       save(); ui.edit = null; ui.tp = {}; render(); toast('모두 지웠어요'); }); break;
   case 'showCo': { const c = findCo(b.dataset.co); snap(); c.hidden = false; c.last = Date.now(); save(); renderSheet(); toast('버튼이 다시 생겼어요'); break; }
   case 'reset': ask('샘플로 처음부터 다시?', '지금까지 적은 일보·회사·가격이 모두 지워지고 샘플만 남아요.', '다시 시작', 'navy', () => {
