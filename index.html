@@ -2654,6 +2654,12 @@ function load(){
   if (S.draft.note == null) S.draft.note = '';
   S.xl = S.xl || { mode:'send' };                    // 엑셀 : 마지막에 고른 종류 · 항목 기억
   if (!S.xl.v2) S.xl = { mode: S.xl.mode || 'send', v2:1 };   // 엑셀 항목이 바뀌어서 기본 체크로 한 번 되돌림
+  if (!S.xl.v182){ const K = S.xl.keep, N = S.xl.send;   // 182차 (한 번만) : 고른 항목이 저장된 폰도 새 매출 칸이 들어가게
+    if (Array.isArray(K) && K.includes('aDay') && !K.includes('aJob')) K.push('aJob');
+    if (Array.isArray(N)) ['aJob', 'aFee', 'aNet'].forEach(k => { if (!N.includes(k)) N.push(k); });
+    S.xl.v182 = 1; }
+  S.view = S.view && typeof S.view === 'object' ? S.view : {};   // 182차 : 마지막에 고른 탭·순서 (나갔다 와도 그대로)
+  ['fuSort', 'loSort', 'urSort', 'loFl', 'urFl', 'tollSort'].forEach(k => { if (S.view[k]) ui[k] = S.view[k]; });
   S.hideSum = !!S.hideSum;                           // 첫 화면 요약 가리기 (마지막 상태 기억)
   S.feeView = 'gross';                              // 61차 : 화면·엑셀 매출 = 늘 수수료 포함 총 매출 (수수료는 첫 화면 [포함할 항목] 스위치로 실수익에서 뺌)
   S.incl = Object.assign({ side: false, toll: false, fee: true, fx: true, gen: true, mt: true, fu: true }, S.incl || {});   /* 102차 : 주유 처음엔 켜짐 */   // 73차 : 별도 수입 스위치 (처음엔 꺼짐) ·   // 60차 : 첫 화면 실수익에서 뺄 항목 (켜고 끈 것 기억)
@@ -3105,23 +3111,23 @@ async function shareFile(f){
   download(f); return 'down';
 }
 const blank0 = n => num(n) || '';
-/* 엑셀 항목 : [이름, 제목, 1 = 나만 보는 항목(🔒) · 2 = 내 금액(배차자용엔 아예 없음)] */
+/* 엑셀 항목 : [이름, 제목, 1 = 나만 보는 항목(🔒) · 2 = 내 금액(배차자용엔 아예 없음) · 3 = 배차자용에만] */
 const XL_COLS = [
   ['date','날짜'], ['wk','요일'], ['co','회사'], ['kind','배차형태'],
   ['start','시작 시간',1], ['end','종료 시간',1], ['work','운행 시간'],
   ['rot','회전수'], ['km','운행거리(km)'], ['fuel','주유량(L)'], ['urea','요소수(L)'], ['ot','OT'],
   ['toll','통행료(원)'], ['etc','기타 매출(원)'], ['note','전달사항'], ['otMemo','OT 메모',1], ['memo','내 메모',2],
-  ['aBase','일 금액(원)',2], ['aOt','OT 금액(원)',2], ['aFee','수수료(원)',2], ['aJob','이 일 매출(원)',2], ['aDay','하루 매출(원)',2],
+  ['aBase','일 금액(원)',2], ['aOt','OT 금액(원)',2], ['aJob','매출(원)'], ['aFee','수수료(원)'], ['aNet','수수료 뺀 금액(원)',3],   /* 182차 : 하루 매출 칸 뺌 · 배차자용에도 매출·수수료 · 3 = 배차자용에만 */
   ['side','별도 수입(원)',2], ['exp','지출(원)',2],
   ['tollGot','통행료 받음',1], ['sent','보냄',1]
 ];
-const XL_SEND = ['date','wk','co','kind','work','rot','fuel','ot','toll'];   // 배차자용 기본 체크
-const XL_WON = ['toll','etc','aBase','aOt','aFee','aJob','aDay','side','exp'];   // 원 단위 (1,000 쉼표)
-const xlCols = mode => mode === 'keep' ? XL_COLS : XL_COLS.filter(c => c[2] !== 2);
-const xlDefault = mode => mode === 'keep' ? XL_COLS.map(c => c[0]) : XL_SEND.slice();
+const XL_SEND = ['date','wk','co','kind','work','rot','fuel','ot','toll','aJob','aFee','aNet'];   // 배차자용 기본 체크 (182차 : + 매출 · 수수료 · 수수료 뺀 금액)
+const XL_WON = ['toll','etc','aBase','aOt','aFee','aJob','aNet','side','exp'];   // 원 단위 (1,000 쉼표)
+const xlCols = mode => mode === 'keep' ? XL_COLS.filter(c => c[2] !== 3) : XL_COLS.filter(c => c[2] !== 2);
+const xlDefault = mode => mode === 'keep' ? xlCols('keep').map(c => c[0]) : XL_SEND.slice();
 const xlKeys = mode => { const ok = xlCols(mode).map(c => c[0]); return (S.xl[mode] || xlDefault(mode)).filter(k => ok.includes(k)); };
 const xlName = mode => mode === 'keep' ? '내 보관용' : '배차자용';
-function xlCell(k, r, j, first, dayAmt){
+function xlCell(k, r, j, first){
   const a = amt(j), w = workOf(j);
   switch (k){
     case 'date': return r.date;            case 'wk': return wk(r.date);
@@ -3138,7 +3144,7 @@ function xlCell(k, r, j, first, dayAmt){
     case 'note': return first ? (r.note || '') : '';
     case 'aBase': return blank0(a.base);   case 'aOt': return blank0(a.ot);     case 'aFee': return blank0(feeAmt(j));
     case 'aJob': return blank0(showAmt(j));
-    case 'aDay': return first ? dayAmt : '';
+    case 'aNet': return blank0(netAmt(j));
     case 'tollGot': return num(j.toll) ? (j.tollGot ? '받음' : '안 받음') : '';
     case 'sent': return r.temp ? '진행 중' : r.sent ? '보냄' : '안 보냄';
   }
@@ -3160,20 +3166,19 @@ function coStats(recs){
   return Object.values(by).sort((a, b) => a.co.localeCompare(b.co, 'ko'));
 }
 /* 엑셀 만들기 : 시트1 날짜별(고른 항목) + 시트2 회사별 정리(단가 × 횟수 수식)
-   배차자용 = 금액 항목 없음 · 단가 칸 비움 (배차자가 넣으면 계산) / 내 보관용 = 앱에 저장된 단가 채움 */
+   배차자용 = 매출·수수료만 (182차) · 단가 칸 비움 (배차자가 넣으면 계산) / 내 보관용 = 앱에 저장된 단가 채움 */
 function excelMake(ym, recs, mode){
   const keys = xlKeys(mode), cols = XL_COLS.filter(c => keys.includes(c[0]));
   if (!cols.length) return null;
   const [y, m] = ym.split('-'), t = monthTotal(recs), keep = mode === 'keep';
   const who = whoLine();
   /* 시트1 : 날짜별 */
-  const head = cols.map(c => c[1]), body = [];
+  const head = cols.map(c => c[0] === 'aJob' && !keep ? '일 매출(원) 수수료 포함' : c[1]), body = [];
   recs.slice().sort(byDate).forEach(r => {
-    const dayAmt = r.jobs.reduce((s, j) => s + showAmt(j), 0);
     r.jobs.forEach((j, k) => {
       const even = body.length % 2 === 1;
       body.push(cols.map(c => {
-        const v = xlCell(c[0], r, j, k === 0, dayAmt);
+        const v = xlCell(c[0], r, j, k === 0);
         const isNum = typeof v === 'number';
         return { v, s: XL_WON.includes(c[0]) && isNum ? (even ? XS.won2 : XS.won) : isNum ? (even ? XS.n2 : XS.n) : (even ? XS.txt2 : XS.txt) };
       }));
@@ -3186,14 +3191,17 @@ function excelMake(ym, recs, mode){
   if (keys.includes('ot') && otLine(t.otH, t.rotOt, t.dist)) sum.push(otLine(t.otH, t.rotOt, t.dist));
   if (keys.includes('toll') && t.toll)   sum.push('통행료 ' + won(t.toll) + '원');
   if (keys.includes('etc') && t.etc)     sum.push('기타 매출 ' + won(t.etc) + '원');
-  if (keep && keys.some(k => k[0] === 'a')) sum.push('매출 ' + won(t.net) + '원');
+  if (keep && keys.some(k => k[0] === 'a')) { sum.push('매출 ' + won(t.money) + '원'); if (t.fee) sum.push('수수료 ' + won(t.fee) + '원', '수수료 뺀 금액 ' + won(t.net) + '원'); }   // 182차
+  /* 182차 : 배차자용 맨 밑 = 월 매출 합계 · 수수료 · 수수료 뺀 금액 (숫자로 넣음 → 카톡 미리보기에서도 보임) */
+  const mT = { aJob: t.money, aFee: t.fee, aNet: t.net }, foot = !keep && body.length && cols.some(c => c[0] in mT)
+    ? [{ ht:24, cells: cols.map((c, i) => c[0] in mT ? { v: mT[c[0]], s: XS.sumW } : { v: i === 0 ? '월 합계' : '', s: XS.sumT }) }] : [];
   const s1 = [
     { ht:24, cells:[{ v: y + '년 ' + (+m) + '월 일보' + (who ? ' · ' + who : ''), s: XS.title }] },
     { cells:[{ v: sum.join(', '), s: XS.info }] },
     { cells:[{ v: '회사별 정리는 옆 시트를 보세요', s: XS.note }] },
     { cells:[] },
     { ht:30, cells: head.map(v => ({ v, s: XS.head })) },
-    ...body.map(cells => ({ cells }))
+    ...body.map(cells => ({ cells })), ...foot
   ];
   /* 시트2 : 회사별 정리 (단가 칸 × 횟수 = 금액 수식, 맨 밑 전체 합계) */
   const st = coStats(recs), first = 5, last = first + st.length - 1;
@@ -3260,6 +3268,9 @@ function ask(title, msg, okLabel, okCls, onOk, onNo){
    화면 이동 (폰 [뒤로] 버튼도 같이 동작, 돌아오면 보던 자리 그대로)
    ========================================================= */
 /* 158차 : 매출·날짜별 일보 순서 = 지난달과 그 앞은 날짜순, 당월은 최신순으로 시작 · 단추로 고르면 그 화면에 있는 동안만 */
+/* 182차 : 마지막에 고른 탭·순서 기억 (S.view) */
+const vw = (k, d) => (S.view && S.view[k]) || d;
+const vwSet = (k, v) => { S.view = S.view || {}; S.view[k] = v; save(); };
 const sortNow = k => ui[k] || (ui.month < today().slice(0, 7) ? 'old' : 'new');
 const scrollY_ = () => view.scrollTop || window.scrollY;
 function scrollTo_(y){ view.scrollTop = y; window.scrollTo(0, y); }
@@ -5108,16 +5119,14 @@ function renderSheet(){
   } else if (s.t === 'excel'){            // 엑셀로 받기 : 배차자용 / 내 보관용 + 항목 체크
     const mode = S.xl.mode === 'keep' ? 'keep' : 'send', keys = xlKeys(mode), [y, m] = ui.month.split('-');
     h = `<h3>📊 엑셀로 받기 <small>${y}년 ${+m}월</small></h3>
-      <div class="seg two">${['send','keep'].map(x => `<button type="button" class="${x === mode ? 'on' : ''}" data-act="xlMode" data-v="${x}">${x === 'send' ? '배차자용<small>(보내기)</small>' : '내 보관용'}</button>`).join('')}</div>
-      <div class="reqnote">${mode === 'keep' ? '내 보관용: 금액·메모까지 들어가고, 회사별 정리 시트에 내 단가가 채워져 금액이 자동 계산돼요.' : '배차자용: 내 단가·금액은 절대 안 들어가요. 회사별 정리 시트의 단가 칸은 비워 둬요(배차자가 넣으면 계산). 🔒 = 나만 보는 항목'}</div>
+      <div class="seg two">${['send','keep'].map(x => `<button type="button" class="${x === mode ? 'on' : ''}" data-act="xlMode" data-v="${x}">${x === 'send' ? '배차자용' : '내 보관용'}</button>`).join('')}</div>
+      <div class="reqnote">${mode === 'keep' ? '내 보관용: 금액·메모까지 들어가고, 회사별 정리 시트에 내 단가가 채워져 금액이 자동 계산돼요.' : '배차자용: 매출·수수료·수수료 뺀 금액과 맨 밑 월 합계가 들어가요.<br>빼고 보내려면 밑에서 체크를 끄세요.<br>내 단가는 안 들어가요. 🔒 = 나만 보는 항목'}</div>
       <div class="sj-listcap"><span>넣을 항목 (${keys.length})</span><button type="button" class="sj-link" style="padding:0" data-act="xlReset">처음대로</button></div>
-      <div class="sj-xl">${xlCols(mode).map(c => `<label class="${keys.includes(c[0]) ? 'on' : ''}"><input type="checkbox" data-xl="${c[0]}"${keys.includes(c[0]) ? ' checked' : ''}>${c[2] ? '🔒 ' : ''}${c[1]}</label>`).join('')}</div>
+      <div class="sj-xl">${xlCols(mode).map(c => `<label class="${keys.includes(c[0]) ? 'on' : ''}"><input type="checkbox" data-xl="${c[0]}"${keys.includes(c[0]) ? ' checked' : ''}>${c[2] && c[2] !== 3 ? '🔒 ' : ''}${c[1]}</label>`).join('')}</div>
       <div class="reqnote">고른 항목은 다음에도 그대로 기억해요.</div>
       ${mode === 'keep' ? '<div class="reqnote sj-xlplus">📎 내 보관용엔 지출 · 고정 · 정비 시트와 진행 중 일보(“진행 중” 표시)도 들어가요.</div>' : ''}
-      ${canFileShare(XLSX_TYPE) ? `<div class="btn-row"><button class="btn" data-act="xlGo" data-how="share">📤 보내기</button>
-        <button class="btn ghost" data-act="xlGo" data-how="down">📥 폰에 저장</button></div>
-      <div class="reqnote" style="text-align:center">보내기 = 카톡·밴드 공유 창으로</div>`
-        : `<button class="btn ghost" data-act="xlGo" data-how="down">📥 폰에 저장</button>`}
+      <button class="btn" data-act="xlGo" data-how="down">📥 폰에 저장</button>
+      <div class="reqnote" style="text-align:center">폰에 저장한 뒤<br>카톡이나 밴드로 공유해서 보내세요</div>
       <button class="btn navy" data-act="closeSheet">닫기</button>`;
   } else if (s.t === 'sendKeys' && s.cx){  // 일 취소 보낼 항목 (금액은 기본 꺼짐 · 고른 것 기억)
     h = `<h3>☑ 보낼 항목 <small>일 취소</small></h3>
@@ -7377,7 +7386,7 @@ document.addEventListener('click', async e => {
     break;
   }
   case 'ysTg': { const y = scrollY_(); ui.ysOpen = !ui.ysOpen; render(); scrollTo_(y); break; }        // 연 통계 펴기·접기
-  case 'yrSort': ui.yrSort = ui.yrSort === 'old' ? 'new' : 'old'; ui.yrOpen = true; renderSheet(); break;                 // 연간 리스트 최신순 ↔ 날짜순
+  case 'yrSort': ui.yrSort = ui.yrSort === 'old' ? 'new' : 'old'; vwSet('yrSort', ui.yrSort); ui.yrOpen = true; renderSheet(); break;                 // 연간 리스트 최신순 ↔ 날짜순
   /* ----- 지출·수입 화면 ----- */
   case 'exGo': ui.exDate = cur().date || today(); go('extra'); break;
   case 'exAdd': {           // [+ 칸 더하기]
@@ -7435,7 +7444,7 @@ document.addEventListener('click', async e => {
     break;
   }
   case 'yrTg': { const y = scrollY_(); ui.yrOpen = !ui.yrOpen; render(); scrollTo_(y); break; }        // 연간 정리 펴기·접기
-  case 'yrOpen': ui.yrQ = ''; ui.yrSort = 'new'; ui.yrOpen = b.dataset.v !== 'sales'; /* 161차 : 별도 수입·지출은 처음부터 펼침 */ openSheet({ t:'yr', v: b.dataset.v, y: yrNow() }); break;              // 연간 정리 칸 세 개
+  case 'yrOpen': ui.yrQ = ''; ui.yrSort = vw('yrSort', 'new'); ui.yrOpen = b.dataset.v !== 'sales'; /* 161차 : 별도 수입·지출은 처음부터 펼침 */ openSheet({ t:'yr', v: b.dataset.v, y: yrNow() }); break;              // 연간 정리 칸 세 개
   case 'yrMonth': {         // 월 누르면 그 달 월 매출 화면 (창 자리를 바꿈 → 뒤로 = 연간 정리)
     ui.month = b.dataset.ym; ui.msView = 'list'; ui.msSort = '';
     if (ui.sheet){ ui.sheet = null; $('#sjSheetBg').classList.remove('show'); history.replaceState({ p:'msales' }, ''); show('msales', false); }
@@ -7602,16 +7611,16 @@ document.addEventListener('click', async e => {
     const sb = $('#sjStList'); if (sb) sb.innerHTML = siteListHTML();
     break;
   }
-  case 'tollSort': { ui.tollSort = (ui.tollSort || 'old') === 'old' ? 'new' : 'old'; const y = scrollY_(); render(); scrollTo_(y); break; }   // 50차 : 통행료 날짜순 ↔ 최신순
-  case 'ldSort': ui.ldSort = ui.ldSort === 'old' ? 'new' : 'old'; ui.ldOpen = true; renderSheet(); break;     // 41차 : 최신순 ↔ 날짜순
+  case 'tollSort': { ui.tollSort = (ui.tollSort || 'old') === 'old' ? 'new' : 'old'; vwSet('tollSort', ui.tollSort); const y = scrollY_(); render(); scrollTo_(y); break; }   // 50차 : 통행료 날짜순 ↔ 최신순
+  case 'ldSort': ui.ldSort = ui.ldSort === 'old' ? 'new' : 'old'; if (ui.sheet && ui.sheet.k) vwSet('ldSort_' + ui.sheet.k, ui.ldSort); ui.ldOpen = true; renderSheet(); break;     // 41차 : 최신순 ↔ 날짜순
   case 'ldOpen': { ui.ldOpen = !ui.ldOpen; const box = $('#sjLdList'); if (box && ui.sheet) box.innerHTML = ldListHTML(ui.sheet); break; }   // 44차 : 목록 펴기·접기
   case 'yrListTg': { ui.yrOpen = !ui.yrOpen; const s = ui.sheet || {}, box = $('#sjYrList'); if (box) box.innerHTML = yrRowsHTML(s.y || yrNow(), s.v, ui.yrQ); break; }
   case 'recSkTg': ui.recSkOpen = !ui.recSkOpen; renderSheet(); break;                      // 41차 : 보낼 항목 펴기·접기
-  case 'listDays': ui.ldQ = ''; ui.ldSort = 'new'; ui.ldOpen = true; ui.ldRng = (S.myRng && S.myRng[b.dataset.k] === 'year') ? 'year' : 'this';   // 그 칸 알약 기간으로 열림
-    ui.ldMode = ''; ui.ldSel = new Set(); ui.exTab = 'gen'; exTabReset(); ui.mtSort = 'new'; ui.fxSort = 'new';   // 56차 : 지출은 [일반]으로 열림
+  case 'listDays': ui.ldQ = ''; ui.ldSort = vw('ldSort_' + b.dataset.k, 'new'); ui.ldOpen = true; ui.ldRng = (S.myRng && S.myRng[b.dataset.k] === 'year') ? 'year' : 'this';   // 그 칸 알약 기간으로 열림
+    ui.ldMode = ''; ui.ldSel = new Set(); ui.exTab = vw('exTab', 'gen'); exTabReset(); ui.mtSort = vw('mtSort', 'new'); ui.fxSort = vw('fxSort', 'new');   // 182차 : 마지막에 본 [일반]·[정비]·[고정]으로 열림
     ui.tlF = null; ui.tlMode = ''; ui.tlSel = new Set(); ui.tlAll = false;   // 79차 : 통행료 창 · 87차 : 열면 못 받은 것만
     openSheet({ t:'listDays', k: b.dataset.k }); break;
-  case 'exTab': ui.exTab = b.dataset.v; ui.ldMode = ''; ui.ldSel = new Set(); ui.ldOpen = true; ui.ldQ = ''; ui.memoOpen = new Set(); exTabReset(); renderSheet(); break;   // 56차 · 84차 : [일반] [고정] [정비]
+  case 'exTab': ui.exTab = b.dataset.v; vwSet('exTab', ui.exTab); ui.ldMode = ''; ui.ldSel = new Set(); ui.ldOpen = true; ui.ldQ = ''; ui.memoOpen = new Set(); exTabReset(); renderSheet(); break;   // 56차 · 84차 : [일반] [고정] [정비]
   /* ----- 57차 : [고정] 접기·펼치기 · 체크해서 수정/지우기 · 찾기 · 최신순/날짜순 ----- */
   case 'fxItemsTg': ui.fxItemsOpen = !(ui.fxItemsOpen || ui.fxQ || ui.fxMode); if (!ui.fxItemsOpen){ ui.fxQ = ''; ui.fxMode = ''; ui.fxSel = new Set(); ui.fxOpenId = new Set(); } renderSheet(); break;
   case 'exIn': {                                  // 60차 : 녹색 [입력하기] = 그 화면 적는 칸 열기·닫기
@@ -7642,11 +7651,11 @@ document.addEventListener('click', async e => {
   case 'gdPhDel': if (ui.gdF && ui.gdF.ph){ ui.gdF.ph.splice(+b.dataset.i, 1); renderSheet(); toast('사진을 뺐어요. [저장]을 눌러야 들어가요'); } break;
   case 'phView': phvOpen(b.dataset.co, +b.dataset.i); break;
   /* ----- 100차 : 주유 ----- */
-  case 'fuOpen': ui.fuF = null; ui.loF = null; ui.urF = null; ui.fuView = ['ur', 'lo'].includes(S.fuView) ? S.fuView : ''; ui.loFl = 'all'; ui.loOpen = new Set(); ui.loYm = today().slice(0, 7); ui.fuYm = today().slice(0, 7); openSheet({ t:'fuel' }); break;
+  case 'fuOpen': ui.fuF = null; ui.loF = null; ui.urF = null; ui.fuView = ['ur', 'lo'].includes(S.fuView) ? S.fuView : ''; ui.loFl = vw('loFl', 'all'); ui.loOpen = new Set(); ui.loYm = today().slice(0, 7); ui.fuYm = today().slice(0, 7); openSheet({ t:'fuel' }); break;
   case 'fuEff': S.fuEff = S.fuEff === 'lk' ? '' : 'lk'; save(); fuEffFix(); break;   // 171차 : 리터당 km ⇄ 킬로당 L
   case 'fuIn': ui.fuF = { date: today(), t: '', l: '', pr: '', a: '', km: '' }; renderSheet(); { const sh = $('#sjSheet'); if (sh) sh.scrollTop = 0; } break;
   case 'fuEdit': fuEditOpen(b.dataset.xid); break;   // 113차 : 꾹 누르기 [수정]과 같은 함수
-  case 'fuSort': ui.fuSort = b.dataset.v === 'old' ? 'old' : 'new'; renderSheet(); break;   // 101차
+  case 'fuSort': ui.fuSort = b.dataset.v === 'old' ? 'old' : 'new'; vwSet('fuSort', ui.fuSort); renderSheet(); break;   // 101차
   case 'fuBy': S.fuBy = b.dataset.v === 'a' ? 'a' : 'l'; save(); renderSheet(); break;      // 101차 : 리터로 / 금액으로
   case 'fuPer': S.fuPer = b.dataset.v === 'y' ? 'y' : 'm'; save(); ui.loOpen = new Set(); renderSheet(); break;   // 148차 : [월] [연]
   case 'fuMon': { let [y, m] = (ui.fuYm || today().slice(0, 7)).split('-').map(Number); if (fuP() === 'y'){ ui.fuYm = (y + +b.dataset.d) + '-' + pad(m); ui.loOpen = new Set(); renderSheet(); break; } m += +b.dataset.d; if (m < 1){ m = 12; y--; } if (m > 12){ m = 1; y++; } ui.fuYm = y + '-' + pad(m); renderSheet(); break; }
@@ -7654,15 +7663,15 @@ document.addEventListener('click', async e => {
   case 'fuDel': fuDelAsk(); break;
   /* ----- 107차 : 남은 기름 · 요소수 ----- */
   case 'fuView': ui.fuView = b.dataset.v === 'lo' || b.dataset.v === 'ur' ? b.dataset.v : ''; S.fuView = ui.fuView; save(); ui.loF = null; ui.urF = null; ui.loOpen = new Set(); renderSheet();   // 108차 : 마지막 본 것 기억 { const sh = $('#sjSheet'); if (sh) sh.scrollTop = 0; } break;   // ← 주유로 = 쌓아 둔 [뒤로] 칸도 같이 치움 (exSubSync)
-  case 'loFl': ui.loFl = ['left', 'done'].includes(b.dataset.v) ? b.dataset.v : 'all'; renderSheet(); break;
+  case 'loFl': ui.loFl = ['left', 'done'].includes(b.dataset.v) ? b.dataset.v : 'all'; vwSet('loFl', ui.loFl); renderSheet(); break;
   case 'loIn': ui.loF = { date: today(), co: '', l: '', how: '', st: 'left', m: '' }; loCoFix(ui.loF); renderSheet(); { const sh = $('#sjSheet'); if (sh) sh.scrollTop = 0; } break;
   case 'loEdit': loEdit(b.dataset.xid); break;
   case 'loRow': { const r = b; if (!r.classList.contains('more') && !r.classList.contains('mopen')) break;   // 110차 : 긴 메모만 펼침/접힘 (한 줄이면 그대로)
     const o = ui.loOpen || (ui.loOpen = new Set()), id = r.dataset.xid; if (o.has(id)) o.delete(id); else o.add(id); renderSheet(); break; }
   case 'loPer': S.loPer = b.dataset.v === 'mon' ? 'mon' : 'all'; save(); ui.loYm = ui.loYm || today().slice(0, 7); ui.loOpen = new Set(); renderSheet(); break;   // 110차
   case 'loMon': { let [y, m] = (ui.loYm || today().slice(0, 7)).split('-').map(Number); m += +b.dataset.d; if (m < 1){ m = 12; y--; } if (m > 12){ m = 1; y++; } ui.loYm = y + '-' + pad(m); ui.loOpen = new Set(); renderSheet(); break; }
-  case 'loSort': ui.loSort = b.dataset.v === 'old' ? 'old' : 'new'; renderSheet(); break;   // 110차
-  case 'urSort': ui.urSort = b.dataset.v === 'old' ? 'old' : 'new'; renderSheet(); break;   // 110차
+  case 'loSort': ui.loSort = b.dataset.v === 'old' ? 'old' : 'new'; vwSet('loSort', ui.loSort); renderSheet(); break;   // 110차
+  case 'urSort': ui.urSort = b.dataset.v === 'old' ? 'old' : 'new'; vwSet('urSort', ui.urSort); renderSheet(); break;   // 110차
   case 'loTog': { const x = loAll().find(z => z.id === b.dataset.xid); if (!x) break; snap(); x.st = x.st === 'used' ? 'left' : 'used'; save(); renderSheet(); render(); break; }   // 108차 : 누를 때마다 남음 ↔ 사용함
   case 'loCo': if (ui.loF){ blurIn(); ui.loF.co = ui.loF.co === b.dataset.v ? '' : b.dataset.v; renderSheet(); } break;
   case 'loHow': if (ui.loF){ blurIn(); const F = ui.loF; F.how = loHowOf(b.dataset.v);
@@ -7677,7 +7686,7 @@ document.addEventListener('click', async e => {
   case 'urBy': S.urBy = b.dataset.v === 'inj' ? 'inj' : 'buy'; save(); renderSheet(); break;   // 113차 : [구입한 날] [주입한 날]
   case 'urSave': urSave(); break;
   case 'urKd': if (ui.urF && !ui.urF.id){ blurIn(); ui.urF.kd = ['buy', 'inj', 'same'].includes(b.dataset.v) ? b.dataset.v : ''; renderSheet(); } break;   // 126차
-  case 'urFl': ui.urFl = ['buy', 'inj'].includes(b.dataset.v) ? b.dataset.v : 'all'; renderSheet(); break;   // 126차 : [전체] [구입] [주입]
+  case 'urFl': ui.urFl = ['buy', 'inj'].includes(b.dataset.v) ? b.dataset.v : 'all'; vwSet('urFl', ui.urFl); renderSheet(); break;   // 126차 : [전체] [구입] [주입]
   case 'urDel': urDelAsk(); break;
   /* ----- 107차 : 마이페이지 설정 ----- */
   case 'setTg': { const y = scrollY_(); if (!ui.setOpen){ ui.setOpen = true; history.pushState({ p:'my', set:1 }, ''); render(); scrollTo_(y); } else history.back(); break; }
@@ -7722,7 +7731,7 @@ document.addEventListener('click', async e => {
   case 'inclSw': { const y = scrollY_(); S.incl[b.dataset.k] = !S.incl[b.dataset.k]; save(); render(); scrollTo_(y); break; }
   case 'inclBox': break;
   case 'fxTg': { const op = ui.fxOpenId || (ui.fxOpenId = new Set()), id = b.dataset.id; if (op.has(id)) op.delete(id); else op.add(id); const box = $('#sjFxList'); if (box) box.innerHTML = fxListHTML(); break; }
-  case 'fxSort': ui.fxSort = ui.fxSort === 'old' ? 'new' : 'old'; renderSheet(); break;
+  case 'fxSort': ui.fxSort = ui.fxSort === 'old' ? 'new' : 'old'; vwSet('fxSort', ui.fxSort); renderSheet(); break;
   case 'fxModeSet': ui.fxMode = ui.fxMode === b.dataset.v ? '' : b.dataset.v; ui.fxSel = new Set(); ui.fx = null; ui.fxItemsOpen = true; renderSheet(); break;
   case 'fxPick': { const sl = ui.fxSel || (ui.fxSel = new Set()), id = b.dataset.id; if (sl.has(id)) sl.delete(id); else sl.add(id); renderSheet(); break; }
   case 'fxEdSel': {
@@ -7774,7 +7783,7 @@ document.addEventListener('click', async e => {
     break;
   }
   case 'mtSave': mtSave(); break;
-  case 'mtSort': ui.mtSort = ui.mtSort === 'old' ? 'new' : 'old'; renderSheet(); break;
+  case 'mtSort': ui.mtSort = ui.mtSort === 'old' ? 'new' : 'old'; vwSet('mtSort', ui.mtSort); renderSheet(); break;
   case 'mtCancel': ui.mt = { date: today() }; renderSheet(); break;
   case 'mtEd': { const g = exFind(b.dataset.xid); if (g){ ui.mt = { id: g.x.id, date: g.d, t: g.x.t || '', a: g.x.a || '', km: g.x.km || '', shop: g.x.shop || '', m: g.x.m || '' }; renderSheet(); const sh = $('#sjSheet'); if (sh) sh.scrollTop = 0; } break; }
   case 'mtDel': {
