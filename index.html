@@ -3055,7 +3055,7 @@ function sheetXml(o){
     const cells = r.cells.map((c, ci) => {
       if (!c) return '';
       const ref = colL(ci) + (ri + 1), s = c.s ? ` s="${c.s}"` : '';
-      if (c.f) return `<c r="${ref}"${s}><f>${xesc(c.f)}</f></c>`;
+      if (c.f) return `<c r="${ref}"${s}><f>${xesc(c.f)}</f>${typeof c.v === 'number' ? `<v>${c.v}</v>` : ''}</c>`;   // 187차 : 수식 + 계산된 값 같이 (카톡 미리보기에서도 보임)
       if (typeof c.v === 'number') return `<c r="${ref}"${s}><v>${c.v}</v></c>`;
       if (c.v === '' || c.v == null) return `<c r="${ref}"${s}/>`;
       return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xesc(c.v)}</t></is></c>`;
@@ -3076,7 +3076,7 @@ ${o.tab ? `<sheetPr><tabColor rgb="${o.tab}"/></sheetPr>` : ''}
 function fitWidths(head, body){
   return head.map((h, i) => {
     let w = Math.max(...String(h).split(' ').map(wlen));
-    body.forEach(r => { const c = r[i]; if (c && !c.f && c.v !== '' && c.v != null) w = Math.max(w, wlen(typeof c.v === 'number' ? won(c.v) : c.v)); });
+    body.forEach(r => { const c = r[i]; if (c && c.v !== '' && c.v != null) w = Math.max(w, wlen(typeof c.v === 'number' ? won(c.v) : c.v)); });
     return Math.min(40, Math.max(5, w + 2));
   });
 }
@@ -3178,14 +3178,28 @@ function excelMake(ym, recs, mode){
   const who = whoLine();
   /* 시트1 : 날짜별 */
   const head = cols.map(c => c[0] === 'aJob' && !keep ? '일 매출(원) 수수료 포함' : c[1]), body = [];
+  /* 187차 : 매출·수수료·수수료 뺀 금액 = 수식 (엑셀에서 매출을 고치면 따라 바뀜). 수식 답이 앱 금액과 다르거나 필요한 칸이 빠졌으면 숫자 그대로 */
+  const xi = k => cols.findIndex(c => c[0] === k);
+  const xlForm = (row, j) => {
+    const R = body.length + 6, ref = k => colL(xi(k)) + R, has = (...k) => k.every(x => xi(x) >= 0), cell = k => row[xi(k)] || {};
+    const put = (k, f, v) => { const c = cell(k); if (typeof c.v === 'number' && Math.abs(c.v - v) < 0.001) c.f = f; };
+    const a = amt(j), f = j.fee || feeCfg(j.co), p = num(f && f.pct);
+    if (has('aJob', 'aBase', 'aOt', 'etc')) put('aJob', `SUM(${ref('aBase')},${ref('aOt')},${ref('etc')})`, a.base + a.ot + a.etc);
+    if (f && f.mode === 'pct' && p){
+      if (f.pctOt !== 'base'){ if (has('aJob')) put('aFee', `ROUND(${ref('aJob')}*${p}/100,0)`, Math.round(a.total * p / 100)); }
+      else if (has('aBase', 'etc')) put('aFee', `ROUND(SUM(${ref('aBase')},${ref('etc')})*${p}/100,0)`, Math.round((a.base + a.etc) * p / 100));
+    }
+    if (has('aJob', 'aFee')) put('aNet', `${ref('aJob')}-${ref('aFee')}`, num(cell('aJob').v) - num(cell('aFee').v));
+    return row;
+  };
   recs.slice().sort(byDate).forEach(r => {
     r.jobs.forEach((j, k) => {
       const even = body.length % 2 === 1;
-      body.push(cols.map(c => {
+      body.push(xlForm(cols.map(c => {
         const v = xlCell(c[0], r, j, k === 0);
         const isNum = typeof v === 'number';
         return { v, s: XL_WON.includes(c[0]) && isNum ? (even ? XS.won2 : XS.won) : isNum ? (even ? XS.n2 : XS.n) : (even ? XS.txt2 : XS.txt) };
-      }));
+      }), j));
     });
   });
   const sum = ['운행 ' + t.days + '일'];
@@ -3199,8 +3213,9 @@ function excelMake(ym, recs, mode){
   /* 184차 : 둘 다 맨 밑 = 월 합계 (금액 칸 전부 + 회전수·운행거리·주유량 · 진행 중 일보는 뺌 · 숫자로 넣음 → 카톡 미리보기에서도 보임) */
   const mT = { rot: t.rot, km: t.km, fuel: t.fuel, toll: t.toll, etc: t.etc, aBase: 0, aOt: 0, aJob: t.money, aFee: t.fee, aNet: t.net, side: t.side, exp: t.exp };
   recs.filter(r => !r.temp).forEach(r => r.jobs.forEach(j => { const x = amt(j); mT.aBase += x.base; mT.aOt += x.ot; }));
+  const xlSum = (i, v) => Math.abs(body.reduce((s, r) => s + num(r[i].v), 0) - v) < 0.001 ? `SUM(${colL(i)}6:${colL(i)}${body.length + 5})` : '';   // 187차 : 합계도 수식 (진행 중 일보 때문에 다르면 숫자)
   const foot = body.length && cols.some(c => c[0] in mT)
-    ? [{ ht:24, cells: cols.map((c, i) => c[0] in mT ? { v: mT[c[0]], s: XL_WON.includes(c[0]) ? XS.sumW : XS.sumN } : { v: i === 0 ? '월 합계' : '', s: XS.sumT }) }] : [];
+    ? [{ ht:24, cells: cols.map((c, i) => c[0] in mT ? { v: mT[c[0]], f: xlSum(i, mT[c[0]]), s: XL_WON.includes(c[0]) ? XS.sumW : XS.sumN } : { v: i === 0 ? '월 합계' : '', s: XS.sumT }) }] : [];
   const s1 = [
     { ht:24, cells:[{ v: y + '년 ' + (+m) + '월 일보' + (who ? ' · ' + who : ''), s: XS.title }] },
     { cells:[{ v: sum.join(', '), s: XS.info }] },
