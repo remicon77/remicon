@@ -2442,6 +2442,8 @@
   .sj .sj-cxcard .sj-unit input{display:block; width:100% !important; height:48px !important; min-height:48px !important; box-sizing:border-box; padding-right:38px !important;}
   .sj .sj-feeput, #sjSheet .sj-feeput{min-height:46px; line-height:46px; font-size:16px; margin-top:8px;}   /* 184차 */
   #sjSheet .ltable td.sj-feered, #sjSheet .ltable td.sj-feered *{color:#b91c1c !important;}   /* 185차 : 상세의 수수료 금액 = 빨강 */
+  #sjSheet .ltable .sj-dfee{margin:2px 0 2px 6px; height:36px; padding:0 12px; border-radius:18px; border:1.5px solid var(--navy); background:#fff; color:var(--navy); font-family:inherit; font-size:13px; font-weight:900; white-space:nowrap; vertical-align:middle; cursor:pointer;}   /* 186차 */
+  #sjSheet .ltable .sj-dfee.on{background:var(--navy); color:#fff;}
 </style>
 </head>
 <body class="sj">
@@ -3886,7 +3888,7 @@ function feePut(id, ji){
   });
 }
 function recDetail(r){
-  const dNet = ui.page === 'msales' && S.msNet === 'net';   // 185차 : 매출 화면에서 연 상세 = 그 화면의 [수수료 포함 ↔ 수수료 뺌]을 따라감 (다른 화면에서 열면 늘 포함)
+  const dNet = S.msNet === 'net';   // 186차 : 어디서 열어도 [수수료 포함 ↔ 수수료 뺌] 하나로 (매출 화면 단추와 같은 값 · 모든 일보 같이)
   return r.jobs.map((j, ji) => {
     const a = amt(j), fe = feeAmt(j), fx = j.fee || feeCfg(j.co), fOn = feeActive(fx), fd = fOn ? feeDesc(fx, j) : '';
     const sub = '';            // 24차 : 시작·종료는 위 줄(보낼 항목 "시작·종료 시각")에 같이 나옴
@@ -3902,8 +3904,8 @@ function recDetail(r){
         <tr><th>${kindTxt(j) || '하루·반나절'} 금액</th><td>${won(a.base)}원</td><th>OT 금액</th><td>${won(a.ot)}원</td></tr>
         ${a.dOt ? `<tr><th>거리 OT</th><td colspan="3">${won(a.dOt)}원 (OT 금액에 포함)</td></tr>` : ''}
         ${a.etc ? `<tr><th>기타 매출</th><td colspan="3">${won(a.etc)}원 (매출에 포함)</td></tr>` : ''}
-        <tr><th>수수료${fd ? ` <small class="sj-fd">${esc(fd)}</small>` : ''}</th><td${fe ? ' class="sj-feered"' : ''}>${won(fe)}원</td><th>통행료 (별도)</th><td>${won(num(j.toll))}원</td></tr>
-        <tr class="sum"><th colspan="2">매출${fe ? ` <small>(수수료 ${dNet ? '뺌' : '포함'})</small>` : ''}</th><td colspan="2">${won(dNet ? netAmt(j) : amt(j).total)}원</td></tr>
+        <tr><th>수수료${fd ? ` <small class="sj-fd">${esc(fd)}</small>` : ''}</th><td${fe && dNet ? ' class="sj-feered"' : ''}>${won(dNet ? fe : 0)}원</td><th>통행료 (별도)</th><td>${won(num(j.toll))}원</td></tr>
+        <tr class="sum"><th colspan="2">매출${fe ? ` <button type="button" class="sj-msfee sj-dfee${dNet ? ' on' : ''}" data-act="msFee" aria-label="수수료 포함 또는 뺌 바꾸기">${dNet ? '수수료 뺌' : '수수료 포함'}</button>` : ''}</th><td colspan="2">${won(dNet ? netAmt(j) : amt(j).total)}원</td></tr>
       </table>${feePutHTML(r, j, ji)}</div>`;
   }).join('');
 }
@@ -7618,7 +7620,7 @@ document.addEventListener('click', async e => {
     ui.feeYr = ys[(k + 1) % ys.length] || cur0; renderSheet(); break;
   }
   case 'tlAll': S.tlOnly = !S.tlOnly; save(); renderSheet(); break;   // 133차 : 고른 대로 기억 (나갔다 와도 · 껐다 켜도)   // 87차 : 받은 줄도 보기 ↔ 못 받은 것만
-  case 'msFee': { S.msNet = S.msNet === 'net' ? 'gross' : 'net'; save(); const y = scrollY_(); render(); scrollTo_(y); break; }   // 140차 : 월 매출 수수료 포함 ↔ 뺌
+  case 'msFee': { S.msNet = S.msNet === 'net' ? 'gross' : 'net'; save(); const y = scrollY_(), sh = $('#sjSheet'), sy = sh ? sh.scrollTop : 0; render(); if (ui.sheet){ renderSheet(); if (sh) sh.scrollTop = sy; } scrollTo_(y); break; }   // 140차 : 월 매출 수수료 포함 ↔ 뺌 · 186차 : 일보 상세에서도
   case 'myRng': {           // 30차 : 마이페이지 별도 수입·지출 알약 = 당월 ↔ 금년 (칸마다 따로 · 기억)
     S.myRng = S.myRng || {}; S.myRng[b.dataset.k] = (S.myRng[b.dataset.k] === 'year') ? 'this' : 'year'; save();
     const y = scrollY_(); render(); scrollTo_(y); break;
