@@ -2440,6 +2440,8 @@
   .sj .sj-cxcard .sj-unit{position:relative; display:block;}
   .sj .sj-cxcard .sj-unit > span{position:absolute; right:11px; top:50%; transform:translateY(-50%); pointer-events:none; line-height:1;}
   .sj .sj-cxcard .sj-unit input{display:block; width:100% !important; height:48px !important; min-height:48px !important; box-sizing:border-box; padding-right:38px !important;}
+  .sj .sj-feeput, #sjSheet .sj-feeput{min-height:46px; line-height:46px; font-size:16px; margin-top:8px;}   /* 184차 */
+  #sjSheet .ltable td.sj-feered, #sjSheet .ltable td.sj-feered *{color:#b91c1c !important;}   /* 185차 : 상세의 수수료 금액 = 빨강 */
 </style>
 </head>
 <body class="sj">
@@ -3192,15 +3194,17 @@ function excelMake(ym, recs, mode){
   if (keys.includes('toll') && t.toll)   sum.push('통행료 ' + won(t.toll) + '원');
   if (keys.includes('etc') && t.etc)     sum.push('기타 매출 ' + won(t.etc) + '원');
   if (keep && keys.some(k => k[0] === 'a')) { sum.push('매출 ' + won(t.money) + '원'); if (t.fee) sum.push('수수료 ' + won(t.fee) + '원', '수수료 뺀 금액 ' + won(t.net) + '원'); }   // 182차
-  /* 182차 : 배차자용 맨 밑 = 월 매출 합계 · 수수료 · 수수료 뺀 금액 (숫자로 넣음 → 카톡 미리보기에서도 보임) */
-  const mT = { aJob: t.money, aFee: t.fee, aNet: t.net }, foot = !keep && body.length && cols.some(c => c[0] in mT)
-    ? [{ ht:24, cells: cols.map((c, i) => c[0] in mT ? { v: mT[c[0]], s: XS.sumW } : { v: i === 0 ? '월 합계' : '', s: XS.sumT }) }] : [];
+  /* 184차 : 둘 다 맨 밑 = 월 합계 (금액 칸 전부 + 회전수·운행거리·주유량 · 진행 중 일보는 뺌 · 숫자로 넣음 → 카톡 미리보기에서도 보임) */
+  const mT = { rot: t.rot, km: t.km, fuel: t.fuel, toll: t.toll, etc: t.etc, aBase: 0, aOt: 0, aJob: t.money, aFee: t.fee, aNet: t.net, side: t.side, exp: t.exp };
+  recs.filter(r => !r.temp).forEach(r => r.jobs.forEach(j => { const x = amt(j); mT.aBase += x.base; mT.aOt += x.ot; }));
+  const foot = body.length && cols.some(c => c[0] in mT)
+    ? [{ ht:24, cells: cols.map((c, i) => c[0] in mT ? { v: mT[c[0]], s: XL_WON.includes(c[0]) ? XS.sumW : XS.sumN } : { v: i === 0 ? '월 합계' : '', s: XS.sumT }) }] : [];
   const s1 = [
     { ht:24, cells:[{ v: y + '년 ' + (+m) + '월 일보' + (who ? ' · ' + who : ''), s: XS.title }] },
     { cells:[{ v: sum.join(', '), s: XS.info }] },
     { cells:[{ v: '회사별 정리는 옆 시트를 보세요', s: XS.note }] },
     { cells:[] },
-    { ht:30, cells: head.map(v => ({ v, s: XS.head })) },
+    { ht: cols.some(c => c[0] === 'aJob') && !keep ? 48 : 34, cells: head.map(v => ({ v, s: XS.head })) },   // 184차 : 제목이 안 잘리게
     ...body.map(cells => ({ cells })), ...foot
   ];
   /* 시트2 : 회사별 정리 (단가 칸 × 횟수 = 금액 수식, 맨 밑 전체 합계) */
@@ -3238,7 +3242,7 @@ function excelMake(ym, recs, mode){
   ];
   const w2 = fitWidths(H2, body2).map((w, i) => i >= 8 ? Math.max(w, 11) : w);   // 단가 칸은 숫자 넣을 자리 조금 넉넉히
   return xlsxFile('일보_' + xlName(mode).replace(/ /g, '') + '_' + ym + '.xlsx', [
-    { name:'날짜별', xml: sheetXml({ rows: s1, widths: fitWidths(head, body), freeze: 5, selected: true }) },
+    { name:'날짜별', xml: sheetXml({ rows: s1, widths: fitWidths(head, [...body, ...foot.map(x => x.cells)]), freeze: 5, selected: true }) },
     { name:'회사별 정리', xml: sheetXml({ rows: s2, widths: w2, freeze: 4, tab: 'FFFF6B00' }) },
     ...(keep ? xlExtraSheets(ym) : [])            // 57차 : 내 보관용 = 지출 · 고정 · 정비 시트도 (125차 : + 주유 · 요소수 · 저장 기름)
   ]);
@@ -3864,7 +3868,25 @@ function feeBox(fs, c){
   if (f.mode) h += `<div class="sj-treset"><button type="button" class="sj-link" data-act="feeMode" data-v="" ${at}>수수료 지우기</button></div>`;
   return h + `</div>`;
 }
+/* 184차 : 수수료 없이 저장된 일보 = [지금 수수료 넣기] (누른 일보만 · 먼저 물어봄 · ↩ 로 되돌림) */
+function feePutHTML(r, j, ji){
+  if (r.temp || j.tmp || feeActive(j.fee) || !amt(j).total) return '';
+  if (feeActive(feeCfg(j.co))) return `<button type="button" class="btn ghost sj-feeput" data-act="feePut" data-id="${r.id}" data-j="${ji}">지금 수수료 넣기</button>`;
+  return feeActive(S.fee) ? `<div class="reqnote">"이 회사만 다른 수수료"가 비어 있어서 수수료가 0원이에요.<br>회사별 단가에서 끄거나 채우면 수수료를 넣을 수 있어요.</div>` : '';
+}
+function feePut(id, ji){
+  const r = S.records.find(x => x.id === id), j = r && r.jobs[ji];
+  if (!j) return;
+  const f = feeSnap(j.co), n = feeAmt(Object.assign({}, j, { fee: f }));
+  ask('수수료를 넣을까요?', `${md(r.date)}(${wk(r.date)}) ${esc(j.co)}<br>수수료 <b>${won(n)}원</b> (${esc(feeDesc(f, j))})<br>이 일보에만 넣어요.`, '넣기', 'navy', () => {
+    snap(); j.fee = f; save();
+    const y = scrollY_(), sh = $('#sjSheet'), sy = sh ? sh.scrollTop : 0;
+    render(); if (ui.sheet) renderSheet(); scrollTo_(y); if (sh) sh.scrollTop = sy;
+    toast('수수료 ' + won(n) + '원을 넣었어요. 잘못 넣었으면 위 ↩');
+  });
+}
 function recDetail(r){
+  const dNet = ui.page === 'msales' && S.msNet === 'net';   // 185차 : 매출 화면에서 연 상세 = 그 화면의 [수수료 포함 ↔ 수수료 뺌]을 따라감 (다른 화면에서 열면 늘 포함)
   return r.jobs.map((j, ji) => {
     const a = amt(j), fe = feeAmt(j), fx = j.fee || feeCfg(j.co), fOn = feeActive(fx), fd = fOn ? feeDesc(fx, j) : '';
     const sub = '';            // 24차 : 시작·종료는 위 줄(보낼 항목 "시작·종료 시각")에 같이 나옴
@@ -3880,9 +3902,9 @@ function recDetail(r){
         <tr><th>${kindTxt(j) || '하루·반나절'} 금액</th><td>${won(a.base)}원</td><th>OT 금액</th><td>${won(a.ot)}원</td></tr>
         ${a.dOt ? `<tr><th>거리 OT</th><td colspan="3">${won(a.dOt)}원 (OT 금액에 포함)</td></tr>` : ''}
         ${a.etc ? `<tr><th>기타 매출</th><td colspan="3">${won(a.etc)}원 (매출에 포함)</td></tr>` : ''}
-        <tr><th>수수료${fd ? ` <small class="sj-fd">${esc(fd)}</small>` : ''}</th><td>${!fOn || S.feeView === 'gross' ? '0원' : fe ? '−' + won(fe) + '원' : '0원'}</td><th>통행료 (별도)</th><td>${won(num(j.toll))}원</td></tr>
-        <tr class="sum"><th colspan="2">매출</th><td colspan="2">${won(showAmt(j))}원</td></tr>
-      </table></div>`;
+        <tr><th>수수료${fd ? ` <small class="sj-fd">${esc(fd)}</small>` : ''}</th><td${fe ? ' class="sj-feered"' : ''}>${won(fe)}원</td><th>통행료 (별도)</th><td>${won(num(j.toll))}원</td></tr>
+        <tr class="sum"><th colspan="2">매출${fe ? ` <small>(수수료 ${dNet ? '뺌' : '포함'})</small>` : ''}</th><td colspan="2">${won(dNet ? netAmt(j) : amt(j).total)}원</td></tr>
+      </table>${feePutHTML(r, j, ji)}</div>`;
   }).join('');
 }
 /* 41차 : 송장 상세 화면 [☑ 보낼 항목] = 접힌 한 줄 · 누르면 펴짐(체크 칸) · 다시 누르면 접힘 (일 취소 송장은 일 취소용 항목) */
@@ -7697,6 +7719,7 @@ document.addEventListener('click', async e => {
   case 'recPh': { const r = S.records.find(x => x.id === b.dataset.id), L = (r && r.jobs[+b.dataset.j] && r.jobs[+b.dataset.j].ph) || [], p = L[+b.dataset.i]; if (p) phvOpen('일보 사진', Math.max(0, L.filter(z => phSrc(z)).indexOf(p)), L); break; }   // 153차 : 일보 창의 작은 사진 → 크게
   case 'xphRow': { const g = exFind(b.dataset.xid); if (g && Array.isArray(g.x.ph)){ const p = g.x.ph[+b.dataset.i || 0]; phvOpen((g.x.t || '').trim() || '지출 사진', Math.max(0, g.x.ph.filter(z => phSrc(z)).indexOf(p)), g.x.ph); } break; }   // 101차 : 펼친 칸의 사진을 눌러야 크게
   case 'gdPhView': if (ui.gdF){ const L = ui.gdF.ph || [], p = L[+b.dataset.i]; phvOpen(ui.gdF.co, Math.max(0, L.filter(z => phSrc(z)).indexOf(p)), L); } break;   // 82차 : 입력 창 사진 크게 보기
+  case 'feePut': feePut(b.dataset.id, +b.dataset.j); break;   // 184차
   case 'gdSave': gdSave(); break;
   case 'stIn': ui.stMode = ''; ui.stSel = new Set(); ui.stF = blankSt(); renderSheet(); { const sh = $('#sjSheet'); if (sh) sh.scrollTop = 0; } break;
   case 'stSave': stSave(); break;
