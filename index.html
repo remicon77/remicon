@@ -2442,8 +2442,9 @@
   .sj .sj-cxcard .sj-unit input{display:block; width:100% !important; height:48px !important; min-height:48px !important; box-sizing:border-box; padding-right:38px !important;}
   .sj .sj-feeput, #sjSheet .sj-feeput{min-height:46px; line-height:46px; font-size:16px; margin-top:8px;}   /* 184차 */
   #sjSheet .ltable td.sj-feered, #sjSheet .ltable td.sj-feered *{color:#b91c1c !important;}   /* 185차 : 상세의 수수료 금액 = 빨강 */
-  #sjSheet .ltable .sj-dfee{margin:2px 0 2px 6px; height:36px; padding:0 12px; border-radius:18px; border:1.5px solid var(--navy); background:#fff; color:var(--navy); font-family:inherit; font-size:13px; font-weight:900; white-space:nowrap; vertical-align:middle; cursor:pointer;}   /* 186차 */
+  #sjSheet .ltable .sj-dfee{margin:0 0 0 4px; height:28px; padding:0 10px; border-radius:14px; border:1.5px solid var(--navy); background:#fff; color:var(--navy); font-family:inherit; font-size:12px; font-weight:900; white-space:nowrap; vertical-align:middle; cursor:pointer;}   /* 186차 · 188차 : 매출 화면 알약과 같은 크기 */
   #sjSheet .ltable .sj-dfee.on{background:var(--navy); color:#fff;}
+  .sj .sj-msbig .sj-msfee, #sjSheet .ltable .sj-dfee{width:100px; padding:0; text-align:center; box-sizing:border-box;}   /* 188차 : 글씨가 바뀌어도 알약 크기 그대로 */
 </style>
 </head>
 <body class="sj">
@@ -3920,7 +3921,7 @@ function recDetail(r){
         ${a.dOt ? `<tr><th>거리 OT</th><td colspan="3">${won(a.dOt)}원 (OT 금액에 포함)</td></tr>` : ''}
         ${a.etc ? `<tr><th>기타 매출</th><td colspan="3">${won(a.etc)}원 (매출에 포함)</td></tr>` : ''}
         <tr><th>수수료${fd ? ` <small class="sj-fd">${esc(fd)}</small>` : ''}</th><td${fe && dNet ? ' class="sj-feered"' : ''}>${won(dNet ? fe : 0)}원</td><th>통행료 (별도)</th><td>${won(num(j.toll))}원</td></tr>
-        <tr class="sum"><th colspan="2">매출${fe ? ` <button type="button" class="sj-msfee sj-dfee${dNet ? ' on' : ''}" data-act="msFee" aria-label="수수료 포함 또는 뺌 바꾸기">${dNet ? '수수료 뺌' : '수수료 포함'}</button>` : ''}</th><td colspan="2">${won(dNet ? netAmt(j) : amt(j).total)}원</td></tr>
+        <tr class="sum"><th colspan="2">매출${fe ? ` <button type="button" class="sj-msfee sj-dfee${dNet ? ' on' : ''}" data-act="msFee" aria-label="수수료 포함 또는 미포함 바꾸기">${dNet ? '수수료 미포함' : '수수료 포함'}</button>` : ''}</th><td colspan="2">${won(dNet ? netAmt(j) : amt(j).total)}원</td></tr>
       </table>${feePutHTML(r, j, ji)}</div>`;
   }).join('');
 }
@@ -6504,7 +6505,7 @@ function renderMsales(){
   const msN = S.msNet === 'net', msA = j => msN ? netAmt(j) : amt(j).total;   // 140차 : [수수료 포함 ↔ 수수료 뺌] (홈 스위치와 따로 · 기억)
   const total = recs.reduce((s, r) => s + r.jobs.reduce((t, j) => t + msA(j), 0), 0);
   let h = `<div class="backbar"><button class="backbtn" data-act="back">← 뒤로</button><b>💰 ${m}월 매출</b></div>${monthBar()}
-    <div class="sj-msbig"><small>${y}년 ${m}월 총 매출${monthFeeLbl(recs) ? ' <span>' + monthFeeLbl(recs) + '</span>' : ''}</small><div class="sj-mshd"><b>${won(total)}<span>원</span></b><button type="button" class="sj-msfee${msN ? ' on' : ''}" data-act="msFee" aria-label="수수료 포함 또는 뺌 바꾸기">${msN ? '수수료 뺌' : '수수료 포함'}</button></div></div>
+    <div class="sj-msbig"><small>${y}년 ${m}월 총 매출${monthFeeLbl(recs) ? ' <span>' + monthFeeLbl(recs) + '</span>' : ''}</small><div class="sj-mshd"><b>${won(total)}<span>원</span></b><button type="button" class="sj-msfee${msN ? ' on' : ''}" data-act="msFee" aria-label="수수료 포함 또는 미포함 바꾸기">${msN ? '수수료 미포함' : '수수료 포함'}</button></div></div>
     <div class="sj-mstools"><button type="button" class="sj-mstg" data-act="msView">${cal ? '📋 상세 보기' : '📅 달력 보기'}</button>
       ${cal ? '' : `<button type="button" class="sj-mssort" data-act="msSort">${sortNow('msSort') === 'old' ? '↓ 날짜순' : '↑ 최신순'}</button>`}</div>`;
   if (!cal){
